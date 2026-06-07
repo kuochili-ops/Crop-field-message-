@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>麥田圈動態傳訊 App - 每行獨立縮放置中版</title>
+    <style>
+        :root {
+            --bg-color: #0f140d;
+            --panel-bg: rgba(20, 28, 18, 0.9);
+            --accent-color: #a3b86c;
+            --text-color: #e2e8f0;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            overflow: hidden;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+        }
+
+        #canvas-container {
+            flex: 1;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background: #040603;
+            height: 100%;
+        }
+
+        canvas {
+            box-shadow: 0 25px 60px rgba(0,0,0,0.95);
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+            background: #111a0e;
+        }
+
+        #control-panel {
+            width: 360px;
+            background: var(--panel-bg);
+            backdrop-filter: blur(14px);
+            border-left: 1px solid rgba(163, 184, 108, 0.25);
+            padding: 25px;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+            overflow-y: auto;
+            z-index: 10;
+            box-shadow: -10px 0 35px rgba(0,0,0,0.65);
+        }
+
+        h2 {
+            margin: 0 0 5px 0;
+            font-size: 1.35rem;
+            color: var(--accent-color);
+            text-align: center;
+            letter-spacing: 2px;
+            border-bottom: 2px solid rgba(163, 184, 108, 0.3);
+            padding-bottom: 10px;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        label {
+            font-size: 0.88rem;
+            color: #a0aec0;
+            font-weight: 500;
+        }
+
+        textarea {
+            background: rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(163, 184, 108, 0.4);
+            color: var(--text-color);
+            padding: 10px;
+            border-radius: 6px;
+            resize: none;
+            font-size: 0.95rem;
+            line-height: 1.5;
+            height: 120px;
+            transition: all 0.3s;
+        }
+
+        textarea:focus {
+            outline: none;
+            border-color: var(--accent-color);
+            box-shadow: 0 0 8px rgba(163, 184, 108, 0.4);
+        }
+
+        .hint {
+            font-size: 0.78rem;
+            color: #718096;
+            margin-top: -2px;
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: rgba(255,255,255,0.1);
+            height: 5px;
+            border-radius: 3px;
+            outline: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--accent-color);
+            cursor: pointer;
+        }
+
+        .range-container {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .range-val {
+            font-size: 0.85rem;
+            color: var(--accent-color);
+            min-width: 45px;
+            text-align: right;
+        }
+
+        button {
+            background: linear-gradient(135deg, #7a9244 0%, #5b6f30 100%);
+            border: none;
+            color: white;
+            padding: 12px;
+            border-radius: 6px;
+            font-size: 0.95rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        }
+
+        button:hover {
+            background: linear-gradient(135deg, #8ba54c 0%, #6b8237 100%);
+            transform: translateY(-1px);
+        }
+
+        #btn-record {
+            background: linear-gradient(135deg, #d9534f 0%, #c9302c 100%);
+        }
+        #btn-record.recording {
+            background: #f0ad4e;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.6; }
+            100% { opacity: 1; }
+        }
+
+        #status-display {
+            background: rgba(0,0,0,0.6);
+            padding: 10px;
+            border-radius: 6px;
+            text-align: center;
+            border: 1px solid rgba(163, 184, 108, 0.15);
+        }
+
+        #status-text {
+            color: var(--accent-color);
+            font-weight: bold;
+            font-size: 0.95rem;
+        }
+
+        @media (max-width: 768px) {
+            body { flex-direction: column-reverse; }
+            #control-panel { width: 100%; height: 42%; border-left: none; border-top: 1px solid rgba(163, 184, 108, 0.2); }
+            #canvas-container { height: 58%; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="canvas-container">
+        <canvas id="mainCanvas"></canvas>
+    </div>
+
+    <div id="control-panel">
+        <h2>麥田圈動態傳訊</h2>
+
+        <div id="status-display">
+            狀態：<span id="status-text">準備中...</span>
+        </div>
+
+        <div class="form-group">
+            <label for="text-input">輪播文字訊息 (每行一幕)</label>
+            <textarea id="text-input" placeholder="輸入訊息...">ALIEN&#10;MATRIX CODE&#10;TAIPEI\nTW&#10;WELCOME</textarea>
+            <div class="hint">提示：在同一行內若使用 \n 可以強迫在該幕中換行，且每行字體大小各自隨字數縮放，完美水平垂直置中。</div>
+        </div>
+
+        <div class="form-group">
+            <label for="stay-time">每幕停留時間 (秒)</label>
+            <div class="range-container">
+                <input type="range" id="stay-time" min="2" max="10" value="4" step="0.5">
+                <span class="range-val" id="stay-time-val">4s</span>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label for="wind-speed">微風搖擺強度</label>
+            <div class="range-container">
+                <input type="range" id="wind-speed" min="1" max="10" value="4">
+                <span class="range-val" id="wind-speed-val">4</span>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label for="font-height-ctrl">文字最大縱高</label>
+            <div class="range-container">
+                <input type="range" id="font-height-ctrl" min="60" max="250" value="160">
+                <span class="range-val" id="font-height-ctrl-val">160px</span>
+            </div>
+        </div>
+
+        <button id="btn-update">儲存並重設麥田</button>
+        <button id="btn-record">🎥 擷取自動循環影片</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('mainCanvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+        const V_WIDTH = 1280;
+        const V_HEIGHT = 720;
+        canvas.width = V_WIDTH;
+        canvas.height = V_HEIGHT;
+
+        const currentPatternCanvas = document.createElement('canvas');
+        const currentPatternCtx = currentPatternCanvas.getContext('2d', { willReadFrequently: true });
+        currentPatternCanvas.width = V_WIDTH;
+        currentPatternCanvas.height = V_HEIGHT;
+
+        const nextPatternCanvas = document.createElement('canvas');
+        const nextPatternCtx = nextPatternCanvas.getContext('2d', { willReadFrequently: true });
+        nextPatternCanvas.width = V_WIDTH;
+        nextPatternCanvas.height = V_HEIGHT;
+
+        let stalks = []; 
+        const SPACING_X = 5; 
+        const SPACING_Y = 5;
+
+        let currentState = 0; 
+        let textList = [];
+        let currentTextIndex = 0;
+        let currentCircleType = 0; 
+        let isNextIsText = true;    
+        let stateTimer = 0;
+
+        let paramStayTime = 4000; 
+        let paramWindSpeed = 4;
+        let paramFontHeight = 160; 
+
+        let windWaveX = -600; 
+        let isWindBlowing = false;
+        let windWaveSpeed = 34; 
+        let windWaveWidth = 550; 
+
+        let mediaRecorder;
+        let recordedChunks = [];
+        let isRecording = false;
+        let recordCycleCount = 0;
+
+        class WheatStalk {
+            constructor(x, y) {
+                this.x = x + (Math.random() * 2 - 1); 
+                this.y = y + (Math.random() * 2 - 1);
+                this.baseLength = 7 + Math.random() * 4; 
+                
+                this.angleX = 0; 
+                this.angleY = 0;
+                this.targetAngleX = 0;
+                this.targetAngleY = 0;
+                this.waveTriggered = false;
+
+                this.spring = 0.04 + Math.random() * 0.025;
+                this.friction = 0.86 + Math.random() * 0.04;
+                this.phase = Math.random() * Math.PI * 2;
+                
+                const green = 95 + Math.floor(Math.random() * 35);
+                const red = 165 + Math.floor(Math.random() * 40);
+                this.baseColor = `rgb(${red}, ${green}, 45)`;
+                
+                // 深度壓平色澤
+                this.flatColor = `rgb(${Math.floor(red*0.38)}, ${Math.floor(green*0.42)}, 15)`; 
+            }
+
+            update(time) {
+                let idleNoise = Math.sin(time * 0.003 + this.phase) * (paramWindSpeed * 0.035);
+                
+                let windForce = 0;
+                if (isWindBlowing) {
+                    let distToWind = this.x - windWaveX;
+                    if (distToWind > 0 && distToWind < windWaveWidth) {
+                        let factor = Math.sin((distToWind / windWaveWidth) * Math.PI);
+                        windForce = factor * 1.85; 
+
+                        if (!this.waveTriggered && distToWind > windWaveWidth * 0.18) {
+                            this.revealNextState();
+                            this.waveTriggered = true;
+                        }
+                    }
+                }
+
+                let currentTargetX = this.targetAngleX + idleNoise + windForce;
+                let currentTargetY = this.targetAngleY + (Math.sin(time*0.005 + this.phase)*0.08) * (windForce*0.4 + 1);
+
+                this.angleX += (currentTargetX - this.angleX) * this.spring;
+                this.angleY += (currentTargetY - this.angleY) * this.spring;
+                this.angleX = Math.max(-Math.PI/3, Math.min(Math.PI/2, this.angleX));
+            }
+
+            revealNextState() {
+                const imgData = nextPatternCtx.getImageData(Math.floor(this.x), Math.floor(this.y), 1, 1).data;
+                if (imgData[0] > 100) {
+                    if (imgData[1] === 255) {
+                        let dx = this.x - V_WIDTH / 2;
+                        let dy = this.y - V_HEIGHT / 2;
+                        let angleFromCenter = Math.atan2(dy, dx);
+                        this.targetAngleX = Math.cos(angleFromCenter + Math.PI/3.5) * 0.95;
+                        this.targetAngleY = Math.sin(angleFromCenter + Math.PI/3.5) * 0.55;
+                    } else {
+                        this.targetAngleX = 1.1; 
+                        this.targetAngleY = 0.28;
+                    }
+                } else {
+                    this.targetAngleX = 0;
+                    this.targetAngleY = 0;
+                }
+            }
+
+            draw() {
+                let isFlat = Math.abs(this.targetAngleX) > 0.2;
+                ctx.strokeStyle = isFlat ? this.flatColor : this.baseColor;
+                ctx.lineWidth = 1.6;
+
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y);
+                
+                let topX = this.x + Math.sin(this.angleX) * this.baseLength;
+                let topY = this.y - Math.cos(this.angleY) * (this.baseLength * 0.4) + Math.abs(Math.sin(this.angleX))*1.8;
+                
+                ctx.lineTo(topX, topY);
+                ctx.stroke();
+
+                if (this.baseLength > 8) {
+                    ctx.fillStyle = isFlat ? 'rgba(40,30,5,0.15)' : 'rgba(238,208,88,0.75)';
+                    ctx.fillRect(topX - 0.7, topY - 0.7, 1.4, 1.4);
+                }
+            }
+        }
+
+        function initField() {
+            stalks = [];
+            for (let y = 8; y < V_HEIGHT; y += SPACING_Y) {
+                for (let x = 8; x < V_WIDTH; x += SPACING_X) {
+                    stalks.push(new WheatStalk(x, y));
+                }
+            }
+        }
+
+        function renderCropCircleGeometry(targetCtx, typeIndex) {
+            targetCtx.clearRect(0, 0, V_WIDTH, V_HEIGHT);
+            targetCtx.fillStyle = '#000000';
+            targetCtx.fillRect(0, 0, V_WIDTH, V_HEIGHT);
+
+            targetCtx.fillStyle = '#ffff00'; 
+            targetCtx.strokeStyle = '#ffff00';
+            
+            const cx = V_WIDTH / 2;
+            const cy = V_HEIGHT / 2;
+
+            if (typeIndex === 0) {
+                targetCtx.lineWidth = 20;
+                targetCtx.beginPath(); targetCtx.arc(cx, cy, 150, 0, Math.PI * 2); targetCtx.stroke();
+                targetCtx.beginPath(); targetCtx.arc(cx, cy, 50, 0, Math.PI * 2); targetCtx.fill();
+                for (let a = 0; a < Math.PI * 2; a += Math.PI / 6) {
+                    targetCtx.save();
+                    targetCtx.translate(cx, cy);
+                    targetCtx.rotate(a);
+                    targetCtx.fillRect(80, -10, 120, 20);
+                    targetCtx.beginPath(); targetCtx.arc(220, 0, 15, 0, Math.PI*2); targetCtx.fill();
+                    targetCtx.restore();
+                }
+            } 
+            else if (typeIndex === 1) {
+                targetCtx.lineWidth = 14;
+                for (let i = 0; i < 8; i++) {
+                    targetCtx.beginPath();
+                    let radius = 10;
+                    for (let angle = 0; angle < Math.PI * 5; angle += 0.1) {
+                        radius = 15 + angle * 18;
+                        let sx = cx + Math.cos(angle + (i * Math.PI / 4)) * radius;
+                        let sy = cy + Math.sin(angle + (i * Math.PI / 4)) * radius;
+                        if (angle === 0) targetCtx.moveTo(sx, sy);
+                        else targetCtx.lineTo(sx, sy);
+                    }
+                    targetCtx.stroke();
+                }
+                targetCtx.beginPath(); targetCtx.arc(cx, cy, 30, 0, Math.PI*2); targetCtx.fill();
+            } 
+            else if (typeIndex === 2) {
+                targetCtx.lineWidth = 18;
+                targetCtx.beginPath(); targetCtx.arc(cx, cy, 130, 0, Math.PI * 2); targetCtx.stroke();
+                targetCtx.beginPath(); targetCtx.arc(cx, cy, 240, 0, Math.PI * 2); targetCtx.stroke();
+                for (let i = 0; i < 6; i++) {
+                    let angle = i * Math.PI / 3;
+                    let sx = cx + Math.cos(angle) * 185;
+                    let sy = cy + Math.sin(angle) * 185;
+                    targetCtx.beginPath(); targetCtx.arc(sx, sy, 40, 0, Math.PI * 2); targetCtx.fill();
+                    targetCtx.lineWidth = 5;
+                    targetCtx.beginPath(); targetCtx.moveTo(cx, cy); targetCtx.lineTo(sx, sy); targetCtx.stroke();
+                }
+            } 
+            else {
+                targetCtx.save();
+                targetCtx.translate(cx, cy - 30);
+                targetCtx.beginPath(); targetCtx.arc(0, -40, 30, 0, Math.PI*2); targetCtx.fill();
+                targetCtx.fillRect(-25, -20, 50, 140);
+                for (let k = -1; k <= 1; k += 2) {
+                    targetCtx.lineWidth = 16;
+                    for (let w = 0; w < 5; w++) {
+                        targetCtx.beginPath();
+                        targetCtx.moveTo(0, w * 22);
+                        targetCtx.lineTo(k * (260 - w * 30), -30 + w * 25);
+                        targetCtx.stroke();
+                    }
+                }
+                targetCtx.beginPath();
+                targetCtx.moveTo(-30, 120); targetCtx.lineTo(30, 120);
+                targetCtx.lineTo(50, 170); targetCtx.lineTo(-50, 170);
+                targetCtx.closePath(); targetCtx.fill();
+                targetCtx.restore();
+            }
+        }
+
+        // --- 【全新重構】每行獨立計算大小、完美各自水平置中、整體垂直置中引擎 ---
+        function renderTextGeometry(targetCtx, text) {
+            targetCtx.clearRect(0, 0, V_WIDTH, V_HEIGHT);
+            targetCtx.fillStyle = '#000000';
+            targetCtx.fillRect(0, 0, V_WIDTH, V_HEIGHT);
+
+            targetCtx.fillStyle = '#ff0000'; // 文字高度圖標記色
+            targetCtx.textAlign = 'center';
+            targetCtx.textBaseline = 'middle';
+            
+            // 支援 \n 轉義換行或正常換行
+            let lines = text.split(/\\n|\n/);
+            const maxAvailableWidth = V_WIDTH - 140; // 左右各留 70px 安全緩衝
+            
+            // 儲存每一行最終計算出來的獨立字型大小與行高
+            let rowSizes = [];
+            let totalHeight = 0;
+
+            // 第一階段：對每一行進行精準獨立測量與縮放
+            for (let i = 0; i < lines.length; i++) {
+                let targetSize = paramFontHeight; // 預設最大限制縱高
+                
+                targetCtx.font = `bold ${targetSize}px "Arial Black", Impact, "Microsoft JhengHei", sans-serif`;
+                let currentWidth = targetCtx.measureText(lines[i]).width;
+                
+                // 如果該行寬度超過畫布，獨立縮小這行的字重大小
+                if (currentWidth > maxAvailableWidth) {
+                    let ratio = maxAvailableWidth / currentWidth;
+                    targetSize = Math.floor(paramFontHeight * ratio);
+                }
+                
+                let rowLineHeight = targetSize * 1.15; // 加上動態行距
+                rowSizes.push({
+                    fontSize: targetSize,
+                    lineHeight: rowLineHeight
+                });
+                totalHeight += rowLineHeight;
+            }
+
+            // 第二階段：精準垂直居中分配
+            let currentY = (V_HEIGHT - totalHeight) / 2;
+
+            // 第三階段：逐行渲染繪製
+            for (let i = 0; i < lines.length; i++) {
+                let sizeInfo = rowSizes[i];
+                targetCtx.font = `bold ${sizeInfo.fontSize}px "Arial Black", Impact, "Microsoft JhengHei", sans-serif`;
+                
+                // 計算當前行文本的中心 Y 軸座標
+                let centerY = currentY + (sizeInfo.lineHeight / 2);
+                
+                // 執行繪製 (水平靠 textAlign='center' 自動置中)
+                targetCtx.fillText(lines[i], V_WIDTH / 2, centerY);
+                
+                // 累加指針到下一行起點
+                currentY += sizeInfo.lineHeight;
+            }
+        }
+
+        function triggerWindWave() {
+            for (let i = 0; i < stalks.length; i++) {
+                stalks[i].waveTriggered = false;
+            }
+            isWindBlowing = true;
+            windWaveX = -windWaveWidth - 50;
+        }
+
+        function updateCarousel(deltaTime) {
+            stateTimer += deltaTime;
+
+            if (!isWindBlowing) {
+                if (stateTimer >= paramStayTime) {
+                    stateTimer = 0;
+                    currentState = 1; 
+
+                    if (isNextIsText) {
+                        renderTextGeometry(nextPatternCtx, textList[currentTextIndex]);
+                        document.getElementById('status-text').innerText = "🌪️ 麥浪翻滾：即將顯現訊息...";
+                        
+                        onWindWaveComplete = () => {
+                            // 擷取第一行作為狀態預覽
+                            let previewText = textList[currentTextIndex].split(/\\n|\n/)[0];
+                            document.getElementById('status-text').innerText = `傳訊中：${previewText}...`;
+                            currentPatternCtx.drawImage(nextPatternCanvas, 0, 0);
+                            currentTextIndex = (currentTextIndex + 1) % textList.length;
+                            isNextIsText = false; 
+                            currentState = 0;
+                        };
+                    } else {
+                        renderCropCircleGeometry(nextPatternCtx, currentCircleType);
+                        document.getElementById('status-text').innerText = "🌪️ 麥浪翻滾：幾何重組中...";
+
+                        if (isRecording && currentTextIndex === 0) {
+                            recordCycleCount++;
+                            if (recordCycleCount >= 1) {
+                                setTimeout(stopRecordingAndDownload, 600);
+                            }
+                        }
+
+                        onWindWaveComplete = () => {
+                            const names = ["太陽星芒陣", "黃金漩渦流", "幾何聖堂", "羽翼神鷹圖騰"];
+                            document.getElementById('status-text').innerText = `麥田圈：${names[currentCircleType]}`;
+                            currentPatternCtx.drawImage(nextPatternCanvas, 0, 0);
+                            
+                            currentCircleType = (currentCircleType + 1) % 4; 
+                            isNextIsText = true; 
+                            currentState = 0;
+                        };
+                    }
+                    triggerWindWave();
+                }
+            } else {
+                windWaveX += windWaveSpeed;
+                if (windWaveX > V_WIDTH + 100) {
+                    isWindBlowing = false;
+                    if (typeof onWindWaveComplete === 'function') {
+                        onWindWaveComplete();
+                    }
+                }
+            }
+        }
+
+        let onWindWaveComplete = null;
+
+        function renderLoop(timestamp) {
+            updateCarousel(timestamp - (renderLoop.lastT || timestamp));
+            renderLoop.lastT = timestamp;
+
+            ctx.fillStyle = '#0f140d';
+            ctx.fillRect(0, 0, V_WIDTH, V_HEIGHT);
+
+            let cloud = Math.sin(timestamp * 0.0004) * 20;
+            ctx.fillStyle = `rgba(4, 8, 3, ${0.18 + cloud * 0.002})`;
+            ctx.fillRect(0, 0, V_WIDTH, V_HEIGHT);
+
+            for (let i = 0; i < stalks.length; i++) {
+                stalks[i].update(timestamp);
+                stalks[i].draw();
+            }
+
+            requestAnimationFrame(renderLoop);
+        }
+
+        function loadSettings() {
+            const rawText = document.getElementById('text-input').value;
+            // 支援使用換行來做為不同幕，或者內部 \n 來做幕內分行
+            textList = rawText.split('\n').map(s => s.trim()).filter(s => s.length > 0);
+            if (textList.length === 0) textList = ["SIGNAL"];
+
+            paramStayTime = parseFloat(document.getElementById('stay-time').value) * 1000;
+            paramWindSpeed = parseInt(document.getElementById('wind-speed').value);
+            paramFontHeight = parseInt(document.getElementById('font-height-ctrl').value);
+            
+            currentTextIndex = 0;
+            currentCircleType = 0;
+            isNextIsText = true;
+            currentState = 0;
+            stateTimer = 0;
+            isWindBlowing = false;
+
+            renderCropCircleGeometry(currentPatternCtx, 0);
+            renderCropCircleGeometry(nextPatternCtx, 0);
+            
+            for (let i = 0; i < stalks.length; i++) {
+                stalks[i].revealNextState();
+                stalks[i].angleX = stalks[i].targetAngleX;
+                stalks[i].angleY = stalks[i].targetAngleY;
+            }
+            
+            currentCircleType = 1; 
+            isNextIsText = true;
+            document.getElementById('status-text').innerText = "麥田圈：太陽星芒陣";
+        }
+
+        document.getElementById('btn-update').addEventListener('click', loadSettings);
+
+        document.getElementById('stay-time').addEventListener('input', (e) => {
+            document.getElementById('stay-time-val').innerText = e.target.value + 's';
+        });
+        document.getElementById('wind-speed').addEventListener('input', (e) => {
+            document.getElementById('wind-speed-val').innerText = e.target.value;
+        });
+        document.getElementById('font-height-ctrl').addEventListener('input', (e) => {
+            document.getElementById('font-height-ctrl-val').innerText = e.target.value + 'px';
+        });
+
+        document.getElementById('btn-record').addEventListener('click', () => {
+            if (isRecording) return;
+            
+            loadSettings(); 
+            isRecording = true;
+            recordCycleCount = 0;
+            recordedChunks = [];
+            
+            document.getElementById('btn-record').classList.add('recording');
+            document.getElementById('btn-record').innerText = "🔴 錄製中...";
+
+            const stream = canvas.captureStream(30);
+            mediaRecorder = new MediaRecorder(stream, {
+                mimeType: 'video/webm;codecs=vp9',
+                videoBitsPerSecond: 6000000 
+            });
+
+            mediaRecorder.ondataavailable = (e) => {
+                if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+            };
+
+            mediaRecorder.onstop = () => {
+                const blob = new Blob(recordedChunks, { type: 'video/webm' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `CropCircle_RowScaleCenter_${Date.now()}.webm`;
+                a.click();
+                
+                isRecording = false;
+                document.getElementById('btn-record').classList.remove('recording');
+                document.getElementById('btn-record').innerText = "🎥 擷取自動循環影片";
+            };
+
+            mediaRecorder.start();
+        });
+
+        function stopRecordingAndDownload() {
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+            }
+        }
+
+        initField();
+        loadSettings();
+        requestAnimationFrame(renderLoop);
+    </script>
+</body>
+</html>
